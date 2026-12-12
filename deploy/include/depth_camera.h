@@ -7,7 +7,9 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+#include <memory>
 #include <spdlog/spdlog.h>
+#include "depth_stream.h"
 
 
 struct DepthCameraConfig
@@ -70,6 +72,9 @@ public:
 
     const Config& config() const { return cfg_; }
 
+    // Optionally mirror frames to a depth viewer (raw + policy view, ~15 Hz).
+    void set_streamer(std::shared_ptr<DepthStreamer> streamer) { streamer_ = std::move(streamer); }
+
 protected:
     virtual bool open() = 0;
     virtual void close() = 0;
@@ -89,6 +94,11 @@ private:
                 continue;
             }
             auto out = preprocess(raw, w, h);
+            if(streamer_ && clock::now() - last_stream_ > std::chrono::milliseconds(66)) {
+                streamer_->send_raw(raw, w, h, native_fovy_deg());
+                streamer_->send_policy(out, cfg_.out_width, cfg_.out_height, cfg_.out_fovy_deg);
+                last_stream_ = clock::now();
+            }
             std::lock_guard<std::mutex> lock(mtx_);
             latest_ = std::move(out);
             stamp_ = clock::now();
@@ -138,6 +148,8 @@ private:
     }
 
     Config cfg_;
+    std::shared_ptr<DepthStreamer> streamer_;
+    clock::time_point last_stream_{};
     std::thread thread_;
     std::atomic<bool> running_{false};
 

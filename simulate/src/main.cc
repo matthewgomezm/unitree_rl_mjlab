@@ -34,6 +34,13 @@
 #include "array_safety.h"
 #include "unitree_sdk2_bridge.h"
 #include "param.h"
+#include "depth_packet.h"
+
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <sys/socket.h>
+#include <cmath>
+#include <vector>
 
 #define MUJOCO_PLUGIN_DIR "mujoco_plugin"
 #define NUM_MOTOR_IDL_GO 20
@@ -606,6 +613,109 @@ void *UnitreeSdk2BridgeThread(void *arg)
     sleep(1);
   }
 }
+//-------------------------------------- depth camera ----------------------------------------------
+
+// Ray-casts a planar depth image (meters, 0 = no hit) from the named camera and sends it
+// over UDP like a real depth camera feeding go2_ctrl (--camera sim). Geom groups 0-2 are
+// visible, matching mjlab's CameraSensor default; the camera's own body is excluded.
+void DepthCameraThread(mj::Simulate *sim)
+{
+  const std::string &cam_name = param::config.depth_camera;
+  if (cam_name.empty()) return;
+  while (!d) usleep(500000);
+
+  const int cam = mj_name2id(m, mjOBJ_CAMERA, cam_name.c_str());
+  if (cam < 0) {
+    std::cerr << "[depth] camera '" << cam_name << "' not found in the model; depth disabled.\n";
+    return;
+  }
+  const int w = m->cam_resolution[2 * cam];
+  const int h = m->cam_resolution[2 * cam + 1];
+  const int n = w * h;
+  const float fovy = static_cast<float>(m->cam_fovy[cam]);
+  if (sizeof(depth_packet::Header) + n * sizeof(float) > depth_packet::kMaxDatagram) {
+    std::cerr << "[depth] " << w << "x" << h << " does not fit one UDP datagram; depth disabled.\n";
+    return;
+  }
+
+  // unit ray directions in the camera frame: x right, y up, looking down -z, row 0 on top
+  const double ty = std::tan(0.5 * fovy * mjPI / 180.0);
+  const double tx = ty * w / h;
+  std::vector<mjtNum> dir_cam(3 * n), vec(3 * n), dist(n);
+  std::vector<int> geomid(n);
+  for (int j = 0; j < h; ++j) {
+    for (int i = 0; i < w; ++i) {
+      mjtNum *v = &dir_cam[3 * (j * w + i)];
+      v[0] = (2.0 * (i + 0.5) / w - 1.0) * tx;
+      v[1] = (1.0 - 2.0 * (j + 0.5) / h) * ty;
+      v[2] = -1.0;
+      mju_normalize3(v);
+    }
+  }
+  const mjtByte groups[mjNGROUP] = {1, 1, 1, 0, 0, 0};
+
+  const std::string &target = param::config.depth_send_to;
+  const auto colon = target.rfind(':');
+  addrinfo hints{}, *res = nullptr;
+  hints.ai_family = AF_INET;
+  hints.ai_socktype = SOCK_DGRAM;
+  if (colon == std::string::npos ||
+      getaddrinfo(target.substr(0, colon).c_str(), target.substr(colon + 1).c_str(), &hints, &res) != 0) {
+    std::cerr << "[depth] bad depth_send_to '" << target << "'; depth disabled.\n";
+    return;
+  }
+  sockaddr_in addr{};
+  std::memcpy(&addr, res->ai_addr, sizeof(addr));
+  freeaddrinfo(res);
+  const int sock = socket(AF_INET, SOCK_DGRAM, 0);
+
+  depth_packet::Header hdr;
+  hdr.width = static_cast<uint16_t>(w);
+  hdr.height = static_cast<uint16_t>(h);
+  hdr.fovy_deg = fovy;
+  hdr.kind = depth_packet::kRaw;
+  hdr.format = depth_packet::kFloat32Meters;
+  std::vector<uint8_t> pkt(sizeof(hdr) + n * sizeof(float));
+  float *depth = reinterpret_cast<float *>(pkt.data() + sizeof(hdr));
+
+  std::cout << "[depth] " << cam_name << " " << w << "x" << h << ", fovy " << fovy << " deg @ "
+            << param::config.depth_fps << " Hz -> udp " << target << std::endl;
+
+  const auto period = std::chrono::microseconds(1000000 / std::max(1, param::config.depth_fps));
+  auto next = std::chrono::steady_clock::now();
+  while (true) {
+    bool ready = false;
+    {
+      const std::unique_lock<std::recursive_mutex> lock(sim->mtx);
+      const mjtNum *pos = d->cam_xpos + 3 * cam;
+      const mjtNum *R = d->cam_xmat + 9 * cam;  // columns = camera axes in world
+      ready = mju_norm3(R) > 0.5;  // false until mj_forward has set the camera pose
+      if (ready) {
+        for (int k = 0; k < n; ++k) {
+          mju_mulMatVec3(&vec[3 * k], R, &dir_cam[3 * k]);
+        }
+        mj_multiRay(m, d, pos, vec.data(), groups, 1, m->cam_bodyid[cam], geomid.data(),
+                    dist.data(), n, mjMAXVAL);
+      }
+    }
+    if (!ready) {
+      std::this_thread::sleep_for(period);
+      next = std::chrono::steady_clock::now();
+      continue;
+    }
+    for (int k = 0; k < n; ++k) {
+      // distance along the unit ray -> distance along the optical axis
+      depth[k] = dist[k] < 0 ? 0.0f : static_cast<float>(dist[k] * -dir_cam[3 * k + 2]);
+    }
+    std::memcpy(pkt.data(), &hdr, sizeof(hdr));
+    sendto(sock, pkt.data(), pkt.size(), MSG_DONTWAIT, reinterpret_cast<sockaddr *>(&addr), sizeof(addr));
+    ++hdr.seq;
+
+    next += period;
+    std::this_thread::sleep_until(next);
+  }
+}
+
 //------------------------------------------ main --------------------------------------------------
 
 // machinery for replacing command line error by a macOS dialog box when running under Rosetta
@@ -684,6 +794,7 @@ int main(int argc, char **argv)
     &cam, &opt, &pert, /* is_passive = */ false);
 
   std::thread unitree_thread(UnitreeSdk2BridgeThread, nullptr);
+  std::thread depth_thread(DepthCameraThread, sim.get());
 
   // start physics thread
   std::thread physicsthreadhandle(&PhysicsThread, sim.get(), param::config.robot_scene.c_str());

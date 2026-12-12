@@ -2,6 +2,7 @@
 #include "FSM/State_Passive.h"
 #include "FSM/State_FixStand.h"
 #include "FSM/State_RLBase.h"
+#include "udp_depth_camera.h"
 #ifdef USE_REALSENSE
 #include "realsense_camera.h"
 #endif
@@ -28,10 +29,11 @@ void init_fsm_state()
     spdlog::info("Connected to robot.");
 }
 
-void init_camera()
+void init_camera(const boost::program_options::variables_map& vm)
 {
     auto cam_cfg = param::config["camera"];
     auto type = cam_cfg ? cam_cfg["type"].as<std::string>("none") : "none";
+    if(vm.count("camera")) type = vm["camera"].as<std::string>();
     if(type == "none") {
         spdlog::info("No depth camera configured.");
         return;
@@ -54,9 +56,17 @@ void init_camera()
         spdlog::critical("camera.type is 'realsense' but go2_ctrl was built without librealsense2.");
         std::exit(1);
 #endif
+    } else if(type == "sim") {
+        FSMState::camera = std::make_shared<UdpDepthCamera>(cam_cfg["sim_port"].as<int>(5700), cfg);
     } else {
         spdlog::critical("Unknown camera.type '{}'.", type);
         std::exit(1);
+    }
+
+    std::string stream = cam_cfg["stream_to"].as<std::string>("");
+    if(vm.count("stream")) stream = vm["stream"].as<std::string>();
+    if(!stream.empty()) {
+        FSMState::camera->set_streamer(std::make_shared<DepthStreamer>(stream));
     }
 
     if(!FSMState::camera->start()) {
@@ -78,7 +88,7 @@ int main(int argc, char** argv)
     unitree::robot::ChannelFactory::Instance()->Init(0, vm["network"].as<std::string>());
 
     init_fsm_state();
-    init_camera();
+    init_camera(vm);
 
     // Initialize FSM
     auto fsm = std::make_unique<CtrlFSM>(param::config["FSM"]);

@@ -56,6 +56,7 @@ public:
         robot->update();
         action_manager->reset();
         observation_manager->reset();
+        if (alg) alg->reset();  // zero RNN memory each time the policy starts
     }
 
     void step()

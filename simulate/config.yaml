@@ -5,7 +5,7 @@
 #robot: "h1_2"
 #robot_scene: "src/assets/robots/unitree_h1_2/xmls/scene_h1_2.xml"
 robot: "go2"
-robot_scene: "src/assets/robots/unitree_go2/xmls/scene_go2.xml"
+robot_scene: "src/assets/robots/unitree_go2/xmls/scene_go2_depth.xml"  # scene_go2.xml = flat only
 #robot: "a2"
 #robot_scene: "src/assets/robots/unitree_a2/xmls/scene_a2.xml"
 
@@ -20,3 +20,8 @@ joystick_bits: 16 # Some game controllers may only have 8-bit accuracy
 print_scene_information: 1 # Print link, joint and sensors information of robot
 
 enable_elastic_band: 0 # Virtual spring band, used for lifting h1
+
+# Ray-cast depth camera, sent over UDP to go2_ctrl --camera sim. Empty name disables it.
+depth_camera: "d435"
+depth_fps: 30
+depth_send_to: "127.0.0.1:5700"

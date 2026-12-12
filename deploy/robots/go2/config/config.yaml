@@ -7,6 +7,12 @@ FSM:
     Velocity:
       id: 3
       type: RLBase
+    Depth:
+      id: 4
+      type: RLBase
+    DepthRNN:
+      id: 5
+      type: RLBase
   Passive:
     transitions: 
       FixStand: LT + up.on_pressed
@@ -16,6 +22,8 @@ FSM:
     transitions: 
       Passive: LT + B.on_pressed
       Velocity: RT + A.on_pressed
+      Depth: RT + X.on_pressed
+      DepthRNN: RT + Y.on_pressed
     kp: [60, 80, 80, 60, 80, 80, 60, 80, 80, 60, 80, 80]
     kd: [5, 4, 4, 5, 4, 4, 5, 4, 4, 5, 4, 4]
     ts: [0, 1, 2]
@@ -28,9 +36,17 @@ FSM:
     transitions: 
       Passive: LT + B.on_pressed
     policy_dir: config/policy/velocity
+  Depth:  # student-8, CNN without memory
+    transitions:
+      Passive: LT + B.on_pressed
+    policy_dir: config/policy/depth/v1
+  DepthRNN:  # student-9, CNN + LSTM
+    transitions:
+      Passive: LT + B.on_pressed
+    policy_dir: config/policy/depth/v2
     
 camera:
-  type: none
+  type: realsense  # none | realsense | sim; --camera overrides. realsense needs librealsense2
   width: 64
   height: 36
   fovy: 58.0
@@ -38,3 +54,5 @@ camera:
   stream_height: 480
   fps: 30
   serial: ""
+  sim_port: 5700    # type sim: UDP port the simulator's depth_camera sends to
+  stream_to: ""     # "host:port" of scripts/depth_viewer.py; --stream overrides

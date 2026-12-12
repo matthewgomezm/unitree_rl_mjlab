@@ -26,6 +26,11 @@ inline struct SimulationConfig
     int enable_elastic_band;
     int band_attached_link = 0;
 
+    // ray-cast depth camera streamed over UDP (go2_ctrl --camera sim); empty name = off
+    std::string depth_camera;
+    int depth_fps = 30;
+    std::string depth_send_to = "127.0.0.1:5700";
+
     void load_from_yaml(const std::string &filename)
     {
         auto cfg = YAML::LoadFile(filename);
@@ -41,6 +46,9 @@ inline struct SimulationConfig
             joystick_bits = cfg["joystick_bits"].as<int>();
             print_scene_information = cfg["print_scene_information"].as<int>();
             enable_elastic_band = cfg["enable_elastic_band"].as<int>();
+            if(cfg["depth_camera"]) depth_camera = cfg["depth_camera"].as<std::string>();
+            if(cfg["depth_fps"]) depth_fps = cfg["depth_fps"].as<int>();
+            if(cfg["depth_send_to"]) depth_send_to = cfg["depth_send_to"].as<std::string>();
         }
         catch(const std::exception& e)
         {

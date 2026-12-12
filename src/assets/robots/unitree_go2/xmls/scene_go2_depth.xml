@@ -1,0 +1,22 @@
+<!-- scene_go2 plus obstacles in front of the spawn, for sim2sim of depth policies -->
+<mujoco model="scene_go2_depth">
+  <include file="scene_go2.xml" />
+
+  <asset>
+    <material name="obstacle" rgba="0.55 0.5 0.45 1" />
+  </asset>
+
+  <worldbody>
+    <!-- 5 steps up: 0.10 m rise, 0.30 m run, starting 1.5 m ahead -->
+    <geom name="step1" type="box" material="obstacle" pos="1.65 0 0.05" size="0.15 0.8 0.05" />
+    <geom name="step2" type="box" material="obstacle" pos="1.95 0 0.10" size="0.15 0.8 0.10" />
+    <geom name="step3" type="box" material="obstacle" pos="2.25 0 0.15" size="0.15 0.8 0.15" />
+    <geom name="step4" type="box" material="obstacle" pos="2.55 0 0.20" size="0.15 0.8 0.20" />
+    <geom name="step5" type="box" material="obstacle" pos="2.85 0 0.25" size="0.15 0.8 0.25" />
+    <geom name="landing" type="box" material="obstacle" pos="3.75 0 0.25" size="0.75 0.8 0.25" />
+
+    <!-- low curb and a wall-ish block off to the side -->
+    <geom name="curb" type="box" material="obstacle" pos="1.0 -2.0 0.04" size="0.1 1.0 0.04" />
+    <geom name="block" type="box" material="obstacle" pos="2.0 2.0 0.3" size="0.3 0.3 0.3" />
+  </worldbody>
+</mujoco>

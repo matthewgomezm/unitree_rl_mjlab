@@ -130,6 +130,8 @@ inline po::variables_map helper(int argc, char** argv)
         ("version,v", "show version")
         ("log", "record log file")
         ("network,n", po::value<std::string>()->default_value(""), "dds network interface")
+        ("camera", po::value<std::string>(), "override config camera.type (none | realsense | sim)")
+        ("stream", po::value<std::string>(), "send depth images to scripts/depth_viewer.py at host:port")
         ;
 
     po::variables_map vm;
